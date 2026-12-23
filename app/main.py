@@ -1,14 +1,11 @@
 """Twiggy Genie - main FastAPI app.
-
-Run it from the project root:   uvicorn app.main:app --reload
-Then open http://127.0.0.1:8000/docs to try every endpoint.
 """
 from typing import List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel
 
-from app import auth
+from app import auth, commerce
 from app.db import get_connection, init_db
 from app.deps import get_current_user
 from app.seed import seed
@@ -28,8 +25,6 @@ prepare_database()
 
 app = FastAPI(title="Twiggy Genie")
 
-
-# ---------- request shapes (pydantic checks the incoming JSON for us) ----------
 
 class SignupRequest(BaseModel):
     email: str
@@ -115,3 +110,34 @@ def eval_token(profile: EvalProfile):
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
     return {"token": token}
+
+
+@app.get("/api/restaurants")
+def search_restaurants(
+    city: Optional[str] = None,
+    cuisine: Optional[str] = None,
+    q: Optional[str] = None,
+    max_price: Optional[int] = None,
+    min_rating: Optional[float] = None,
+    max_eta: Optional[int] = None,
+    spice_min: Optional[int] = None,
+    veg_only: bool = False,
+    exclude_allergens: Optional[str] = None,   # comma separated, e.g. "peanut,soy"
+    limit: int = 10,
+    user: dict = Depends(get_current_user),
+):
+    allergens = exclude_allergens.split(",") if exclude_allergens else []
+    found = commerce.search_restaurants(
+        user, city=city, cuisine=cuisine, query=q, max_price=max_price,
+        min_rating=min_rating, max_eta=max_eta, spice_min=spice_min,
+        veg_only=veg_only, exclude_allergens=allergens, limit=limit,
+    )
+    return {"count": len(found), "restaurants": found}
+
+
+@app.get("/api/restaurants/{restaurant_id}/menu")
+def restaurant_menu(restaurant_id: str, user: dict = Depends(get_current_user)):
+    menu = commerce.get_menu(user, restaurant_id)
+    if menu is None:
+        raise HTTPException(status_code=404, detail="Restaurant not found")
+    return menu
