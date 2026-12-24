@@ -1,6 +1,7 @@
 """Twiggy Genie - main FastAPI app.
 
 """
+import contextlib
 from typing import List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -9,6 +10,7 @@ from pydantic import BaseModel
 from app import auth, cart, commerce, orders
 from app.db import get_connection, init_db
 from app.deps import get_current_user
+from app.mcp_server import mcp, mcp_asgi_app
 from app.seed import seed
 
 
@@ -24,7 +26,15 @@ def prepare_database():
 
 prepare_database()
 
-app = FastAPI(title="Twiggy Genie")
+
+@contextlib.asynccontextmanager
+async def lifespan(app):
+    """FastAPI does not start the MCP session manager by itself, so we do it here."""
+    async with mcp.session_manager.run():
+        yield
+
+
+app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
 
 
 class SignupRequest(BaseModel):
@@ -122,7 +132,7 @@ def search_restaurants(
     max_eta: Optional[int] = None,
     spice_min: Optional[int] = None,
     veg_only: bool = False,
-    exclude_allergens: Optional[str] = None,   # comma separated, e.g. "peanut,soy"
+    exclude_allergens: Optional[str] = None,   
     limit: int = 10,
     user: dict = Depends(get_current_user),
 ):
@@ -141,7 +151,6 @@ def restaurant_menu(restaurant_id: str, user: dict = Depends(get_current_user)):
     if menu is None:
         raise HTTPException(status_code=404, detail="Restaurant not found")
     return menu
-
 
 
 
@@ -212,3 +221,7 @@ def get_order(order_id: int, user: dict = Depends(get_current_user)):
 @app.post("/api/orders/{order_id}/cancel")
 def cancel_order(order_id: int, user: dict = Depends(get_current_user)):
     return run(orders.cancel_order, user, order_id)
+
+
+# ---------- MCP server at /mcp ----------
+app.mount("/", mcp_asgi_app)
