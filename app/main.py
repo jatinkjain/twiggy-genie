@@ -1,11 +1,12 @@
 """Twiggy Genie - main FastAPI app.
+
 """
 from typing import List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel
 
-from app import auth, commerce
+from app import auth, cart, commerce, orders
 from app.db import get_connection, init_db
 from app.deps import get_current_user
 from app.seed import seed
@@ -60,7 +61,6 @@ class EvalProfile(BaseModel):
     budget: int = 500
 
 
-# ---------- routes ----------
 
 @app.get("/health")
 def health():
@@ -141,3 +141,74 @@ def restaurant_menu(restaurant_id: str, user: dict = Depends(get_current_user)):
     if menu is None:
         raise HTTPException(status_code=404, detail="Restaurant not found")
     return menu
+
+
+
+
+class AddItem(BaseModel):
+    dish_id: str
+    quantity: int = 1
+
+
+class SetQuantity(BaseModel):
+    quantity: int
+
+
+class PlaceOrderRequest(BaseModel):
+    confirmation_id: str
+    acknowledge_warnings: bool = False
+
+
+def run(func, *args, **kwargs):
+    """Call a logic function and turn its errors into proper HTTP errors."""
+    try:
+        return func(*args, **kwargs)
+    except cart.NotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@app.get("/api/cart")
+def view_cart(user: dict = Depends(get_current_user)):
+    return cart.get_cart(user)
+
+
+@app.post("/api/cart/items")
+def add_cart_item(body: AddItem, user: dict = Depends(get_current_user)):
+    return run(cart.add_to_cart, user, body.dish_id, body.quantity)
+
+
+@app.put("/api/cart/items/{dish_id}")
+def set_cart_item(dish_id: str, body: SetQuantity, user: dict = Depends(get_current_user)):
+    return run(cart.set_item_quantity, user, dish_id, body.quantity)
+
+
+@app.delete("/api/cart")
+def empty_cart(user: dict = Depends(get_current_user)):
+    return cart.clear_cart(user)
+
+
+@app.post("/api/orders/preview")
+def preview_order(user: dict = Depends(get_current_user)):
+    return run(orders.preview_order, user)
+
+
+@app.post("/api/orders")
+def place_order(body: PlaceOrderRequest, user: dict = Depends(get_current_user)):
+    return run(orders.place_order, user, body.confirmation_id, body.acknowledge_warnings)
+
+
+@app.get("/api/orders")
+def my_orders(user: dict = Depends(get_current_user)):
+    return {"orders": orders.list_orders(user)}
+
+
+@app.get("/api/orders/{order_id}")
+def get_order(order_id: int, user: dict = Depends(get_current_user)):
+    return run(orders.track_order, user, order_id)
+
+
+@app.post("/api/orders/{order_id}/cancel")
+def cancel_order(order_id: int, user: dict = Depends(get_current_user)):
+    return run(orders.cancel_order, user, order_id)
