@@ -1,4 +1,8 @@
 """The tools Genie (the AI agent) can use.
+
+These are the same actions as the MCP tools in mcp_server.py. Both call the same tested
+functions (commerce.py, cart.py, orders.py), so every safety rule applies to both.
+Here the tools are described in the 'function calling' format that LLM APIs understand.
 """
 from app import cart, commerce, orders
 
@@ -17,57 +21,33 @@ def _spec(name, description, properties=None, required=None):
 TOOL_SPECS = [
     _spec(
         "search_restaurants",
-        "Find OPEN restaurants that have dishes matching ALL filters. The customer's diet and allergens are "
-        "applied automatically. Use 'query' only for a dish or restaurant NAME (e.g. 'paneer biryani', "
-        "'Spice House 7'), never for adjectives like 'spicy'.",
+        "Find open restaurants with dishes matching ALL filters. The customer's diet and allergens are applied "
+        "automatically. 'query' is only for dish or restaurant NAMES, never adjectives like 'spicy'.",
         {
-            "city": {"type": "string", "description": "Defaults to the customer's city"},
-            "cuisine": {"type": "string", "description": "e.g. 'South Indian', 'Chinese', 'Desserts'"},
-            "query": {"type": "string", "description": "Dish or restaurant name words"},
-            "max_price": {"type": "integer", "description": "Max price of ONE dish in rupees"},
-            "min_rating": {"type": "number", "description": "0 to 5"},
-            "max_eta_minutes": {"type": "integer", "description": "Must arrive within this many minutes"},
-            "min_spice_level": {"type": "integer", "description": "1 mild to 5 very hot. Use 3+ for 'spicy'"},
-            "veg_only": {"type": "boolean", "description": "Only pure vegetarian dishes"},
-            "exclude_allergens": {"type": "array", "items": {"type": "string"},
-                                  "description": "Extra allergens to avoid, e.g. ['peanut']"},
-            "limit": {"type": "integer", "description": "Max restaurants (default 10)"},
+            "city": {"type": "string"},
+            "cuisine": {"type": "string"},
+            "query": {"type": "string", "description": "dish or restaurant name words"},
+            "max_price": {"type": "integer", "description": "max price of one dish, rupees"},
+            "min_rating": {"type": "number"},
+            "max_eta_minutes": {"type": "integer"},
+            "min_spice_level": {"type": "integer", "description": "1-5; 3+ means spicy"},
+            "veg_only": {"type": "boolean"},
+            "exclude_allergens": {"type": "array", "items": {"type": "string"}},
+            "limit": {"type": "integer"},
         },
     ),
-    _spec(
-        "get_menu",
-        "Menu of one restaurant: dishes available to this customer, and dishes that are unavailable with the reason.",
-        {"restaurant_id": {"type": "string", "description": "e.g. 'R001'"}},
-        ["restaurant_id"],
-    ),
-    _spec(
-        "add_to_cart",
-        "Add a dish to the cart (adds to existing quantity). Fails if the dish breaks the customer's diet or "
-        "allergens, the restaurant is closed, or the cart has another restaurant's items.",
-        {"dish_id": {"type": "string", "description": "e.g. 'D0001', exactly as returned by a tool"},
-         "quantity": {"type": "integer", "description": "How many (default 1)"}},
-        ["dish_id"],
-    ),
-    _spec(
-        "update_cart_item",
-        "Set the TOTAL quantity of a dish already in the cart. quantity 0 removes it ('make it two' -> 2).",
-        {"dish_id": {"type": "string"}, "quantity": {"type": "integer"}},
-        ["dish_id", "quantity"],
-    ),
-    _spec("clear_cart", "Empty the cart (needed to order from a different restaurant)."),
-    _spec("view_cart", "Show the current cart."),
-    _spec(
-        "preview_order",
-        "Prepare the order for the customer's approval. Returns the bill and ETA. Nothing is ordered yet. "
-        "After calling it, reply with ONE short sentence; the app shows the full preview itself.",
-    ),
-    _spec(
-        "place_order",
-        "Place the order that was previewed. Only call this when the customer's latest message is a clear "
-        "'yes' to the preview. Takes no arguments.",
-    ),
-    _spec("track_order", "Status of an order.",
-          {"order_id": {"type": "integer"}}, ["order_id"]),
+    _spec("get_menu", "Menu of one restaurant (available dishes, and unavailable ones with the reason).",
+          {"restaurant_id": {"type": "string"}}, ["restaurant_id"]),
+    _spec("add_to_cart", "Add a dish to the cart. Fails if it breaks the diet/allergens, the restaurant is closed, "
+          "or the cart has another restaurant's items.",
+          {"dish_id": {"type": "string"}, "quantity": {"type": "integer"}}, ["dish_id"]),
+    _spec("update_cart_item", "Set the TOTAL quantity of a dish in the cart. 0 removes it.",
+          {"dish_id": {"type": "string"}, "quantity": {"type": "integer"}}, ["dish_id", "quantity"]),
+    _spec("clear_cart", "Empty the cart."),
+    _spec("view_cart", "Show the cart."),
+    _spec("preview_order", "Prepare the bill for the customer's approval. Nothing is ordered yet."),
+    _spec("place_order", "Place the previewed order. Only after the customer's clear yes. No arguments."),
+    _spec("track_order", "Status of an order.", {"order_id": {"type": "integer"}}, ["order_id"]),
     _spec("cancel_order", "Cancel an order (only before cooking starts).",
           {"order_id": {"type": "integer"}}, ["order_id"]),
 ]
@@ -78,7 +58,7 @@ CART_CHANGING_TOOLS = {"add_to_cart", "update_cart_item", "clear_cart"}
 
 
 def _coerce(name, args):
-    """LLMs are sloppy: they send "300" instead of 300, or null. Cleaning the arguments up."""
+    """LLMs are sloppy: they send "300" instead of 300, or null. Clean the arguments up."""
     schema = _PROPS[name]
     clean = {}
     for key, prop in schema["properties"].items():
@@ -108,12 +88,26 @@ def _coerce(name, args):
 
 def _menu_for_agent(menu):
     """Shorter menu for the AI: only what it needs (saves tokens, avoids confusion)."""
-    keep = ("id", "name", "price", "spice_level", "veg_type", "eta_minutes")
+    keep = ("id", "name", "price", "spice_level", "eta_minutes")
+    blocked = [{"name": d["name"], "reason": d["blocked_reason"]} for d in menu["dishes"] if not d["available_to_you"]]
     return {
-        "restaurant": menu["restaurant"],
+        "restaurant": {k: menu["restaurant"][k] for k in ("id", "name", "cuisine", "is_open")},
         "available_dishes": [{k: d[k] for k in keep} for d in menu["dishes"] if d["available_to_you"]],
-        "unavailable_dishes": [{"name": d["name"], "reason": d["blocked_reason"]}
-                               for d in menu["dishes"] if not d["available_to_you"]],
+        "unavailable_dishes": blocked[:10],
+        "unavailable_total": len(blocked),
+    }
+
+
+def _search_for_agent(found):
+    """Shorter search result for the AI: fewer fields means fewer tokens."""
+    keep = ("id", "name", "price", "spice_level", "eta_minutes")
+    return {
+        "count": len(found),
+        "restaurants": [
+            {"id": r["id"], "name": r["name"], "cuisine": r["cuisine"], "rating": r["rating"],
+             "eta_minutes": r["eta_minutes"], "dishes": [{k: d[k] for k in keep} for d in r["top_dishes"]]}
+            for r in found
+        ],
     }
 
 
@@ -129,9 +123,9 @@ def run_tool(user, name, args):
             max_price=a.get("max_price"), min_rating=a.get("min_rating"),
             max_eta=a.get("max_eta_minutes"), spice_min=a.get("min_spice_level"),
             veg_only=a.get("veg_only", False), exclude_allergens=a.get("exclude_allergens", []),
-            limit=a.get("limit", 10),
+            limit=min(a.get("limit", 5), 8),
         )
-        return {"count": len(found), "restaurants": found}
+        return _search_for_agent(found)
     if name == "get_menu":
         menu = commerce.get_menu(user, a["restaurant_id"])
         if menu is None:
@@ -148,6 +142,7 @@ def run_tool(user, name, args):
     if name == "preview_order":
         return orders.preview_order(user)
     if name == "place_order":
+        # The agent layer fills these in after its own checks (see agent.py)
         return orders.place_order(user, args["confirmation_id"], args.get("acknowledge_warnings", False))
     if name == "track_order":
         return orders.track_order(user, a["order_id"])

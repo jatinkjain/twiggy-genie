@@ -1,5 +1,8 @@
 """Tests for Genie. A scripted FAKE LLM replaces the real one, so tests are free, fast and repeatable.
 
+Run from the project root:  python -m tests.test_agent
+The fake LLM plays the part of a model that makes MISTAKES (calls place_order too early, tries a
+peanut dish...). The tests prove that our code stops those mistakes.
 """
 import json
 import tempfile
@@ -229,6 +232,18 @@ def test_scrub_untrusted():
     clean = scrub_untrusted(dirty)
     assert clean["a"][0] == "fine text" and "removed" in clean["a"][1] and "removed" in clean["b"] and clean["n"] == 5
     assert scrub_untrusted("Paneer Tikka Masala") == "Paneer Tikka Masala"
+
+
+def test_old_big_tool_results_are_shortened_for_the_llm():
+    agent.SESSIONS.clear()
+    user = make_user()
+    chat(user, "show options", [call("search_restaurants", limit=8), say("here you go")])
+    events, llm = chat(user, "thanks", [say("welcome")])
+    sent = json.dumps(llm.seen[0])
+    assert "old result removed" in sent                    # last turn's big search result was shortened
+    _, again = chat(user, "again", [call("search_restaurants", limit=8), say("ok")])
+    newest = again.seen[1][-1]                                # the search result of the CURRENT turn
+    assert newest["role"] == "tool" and "old result removed" not in newest["content"] and len(newest["content"]) > 700
 
 
 if __name__ == "__main__":
