@@ -3,7 +3,7 @@
 Order food from **any AI assistant over MCP**, or from **Genie**, our own web chat agent.
 Both use the same tools and the same safety rules, so a diet or allergen rule can't be skipped.
 
-- **Live app:** [http://54.66.196.68:8002](Hosted on AWS EC2)
+- **Live app:** [http://54.66.196.68:8002](http://54.66.196.68:8002) (Hosted on AWS EC2)
 - **MCP endpoint:** `http://54.66.196.68:8002/mcp` (Streamable HTTP, header `Authorization: Bearer <token>`)
 
 ## What is built
