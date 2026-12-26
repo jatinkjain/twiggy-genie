@@ -92,7 +92,7 @@ customer's city (for example paneer biryani in Pune) passes only if Genie says s
 **Results:** 
 
 | # | Intent | Result | Tool calls | Time | 
-|---|---|---|---|---|---|
+|---|---|---|---|---|
 | 1 | order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian (veg, Bengaluru) | PASS | 4 | 3.3s |  
 | 2 | get me a light jain lunch (jain, Mumbai) | PASS | 4 | 9.37s |  
 | 3 | I want prawn curry (nonveg, Chennai) | PASS | 0 | 0.59s |  
