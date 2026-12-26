@@ -2,14 +2,17 @@
 
 """
 import contextlib
+from pathlib import Path
 from typing import List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
-from app import auth, cart, commerce, orders
+from app import agent, auth, cart, commerce, orders, streaming
 from app.db import get_connection, init_db
 from app.deps import get_current_user
+from app.llm import LLMClient
 from app.mcp_server import mcp, mcp_asgi_app
 from app.seed import seed
 
@@ -35,6 +38,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
+
 
 
 class SignupRequest(BaseModel):
@@ -69,7 +73,6 @@ class EvalProfile(BaseModel):
     allergens: List[str] = []
     city: Optional[str] = None
     budget: int = 500
-
 
 
 @app.get("/health")
@@ -221,6 +224,54 @@ def get_order(order_id: int, user: dict = Depends(get_current_user)):
 @app.post("/api/orders/{order_id}/cancel")
 def cancel_order(order_id: int, user: dict = Depends(get_current_user)):
     return run(orders.cancel_order, user, order_id)
+
+
+
+class ChatRequest(BaseModel):
+    message: str
+
+
+_llm = None
+
+
+def get_llm():
+    """One shared LLM client, created the first time it is needed."""
+    global _llm
+    if _llm is None:
+        _llm = LLMClient()
+    return _llm
+
+
+STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}   # no buffering: events must arrive live
+
+
+@app.post("/api/chat")
+def chat(body: ChatRequest, user: dict = Depends(get_current_user)):
+    message = body.message.strip()
+    if not message or len(message) > 1000:
+        raise HTTPException(status_code=400, detail="Message must be 1 to 1000 characters")
+    return StreamingResponse(streaming.chat_stream(user, message, get_llm()),
+                             media_type="text/event-stream", headers=STREAM_HEADERS)
+
+
+@app.post("/api/chat/reset")
+def reset_chat(user: dict = Depends(get_current_user)):
+    agent.reset_session(user["id"])
+    return {"ok": True}
+
+
+@app.get("/api/orders/{order_id}/stream")
+def order_updates(order_id: int, user: dict = Depends(get_current_user)):
+    stream = run(streaming.order_stream, user, order_id)     # 404 if it is not your order
+    return StreamingResponse(stream, media_type="text/event-stream", headers=STREAM_HEADERS)
+
+
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+
+@app.get("/", include_in_schema=False)
+def home():
+    return FileResponse(STATIC_DIR / "index.html")
 
 
 # ---------- MCP server at /mcp ----------
