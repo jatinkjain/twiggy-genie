@@ -3,8 +3,8 @@
 Order food from **any AI assistant over MCP**, or from **Genie**, our own web chat agent.
 Both use the same tools and the same safety rules, so a diet or allergen rule can't be skipped.
 
-- **Live app:** [http://54.66.196.68:8002](http://54.66.196.68:8002) (Hosted on AWS EC2)
-- **MCP endpoint:** `http://54.66.196.68:8002/mcp` (Streamable HTTP, header `Authorization: Bearer <token>`)
+- **Live app:** [https://54-66-196-68.sslip.io](https://54-66-196-68.sslip.io) (Hosted on AWS EC2)
+- **MCP endpoint:** `https://54-66-196-68.sslip.io/mcp` (Streamable HTTP, header `Authorization: Bearer <token>`)
 
 ## What is built
 
@@ -64,7 +64,7 @@ There are no shared passwords. Create your own user in 10 seconds:
 1. **Browser:** open the live link, click Sign up (any email, password of 6+ characters).
 2. **Token for the MCP server or tests:**
 ```bash
-curl -X POST http://54.66.196.68:8002/api/eval/token \
+curl -X POST https://54-66-196-68.sslip.io/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Pune","budget":500}'
 # -> {"token": "..."}
@@ -73,7 +73,7 @@ Each call creates a fresh user with that profile. Use the token as `Authorizatio
 
 3. **Check the MCP server end to end:**
 ```bash
-python -m scripts.mcp_smoke_test http://54.66.196.68:8002
+python -m scripts.mcp_smoke_test https://54-66-196-68.sslip.io
 ```
 
 ## Tests
