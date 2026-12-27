@@ -1,11 +1,23 @@
 services:
   genie:
     build: .
-    ports:
-      - "8002:8000"
+    expose:
+      - "8000"
     env_file: .env
     volumes:
       - twiggy-data:/data
     restart: always
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy-data:/data
+    depends_on:
+      - genie
+    restart: always
 volumes:
   twiggy-data:
+  caddy-data:

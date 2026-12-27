@@ -1,0 +1,7 @@
+# Replace the name below: your Elastic IP with dots changed to dashes, plus .sslip.io
+# Example: IP 13.54.10.20  ->  13-54-10-20.sslip.io
+54-66-196-68.sslip.io {
+    reverse_proxy genie:8000 {
+        flush_interval -1
+    }
+}
